@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+:root {
+  --font-moul: 'Moul', serif;
+  --font-battambang: 'Battambang', sans-serif;
+}
+
+body {
+  font-family: var(--font-battambang);
+  background-color: #1E293B;
+  color: #F8FAFC;
+  margin: 0;
+  padding: 0;
+}
+
+.font-moul {
+  font-family: var(--font-moul);
+}
+
+.font-battambang {
+  font-family: var(--font-battambang);
+}
+
+/* Fix html2canvas FontMetrics baseline offset caused by Tailwind preflight setting img { display: block } */
+@layer base {
+  img {
+    display: inline;
+  }
+}
+
+body > div > img[width="1"][height="1"] {
+  display: inline !important;
+  vertical-align: baseline !important;
+}
+
+/* Keep poster canvas completely free of oklch/oklab defaults for html2canvas stability */
+#poster-canvas,
+#poster-canvas * {
+  box-sizing: border-box;
+  border-color: #C59B27;
+  outline-color: #C59B27;
+}
+
+/* Khmer subscript protection for card role & name during browser rendering and 2x PNG export */
+.card-role,
+.card-name {
+  display: block;
+  text-align: center;
+  line-height: 1.3;
+  padding: 4px 4px 7px 4px;
+}
+
+.editable-field {
+  cursor: text;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+  border-radius: 4px;
+}
+
+.editable-field:hover {
+  background-color: rgba(197, 155, 39, 0.16);
+}
+
+.editable-field:focus {
+  outline: none;
+  background-color: rgba(197, 155, 39, 0.22);
+  box-shadow: 0 0 0 2px #F3D175;
+}
+
+/* Exact A4 Landscape Printing */
+@page {
+  size: A4 landscape;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #FAF8F2 !important;
+    overflow: hidden !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .hide-empty-when-exporting .empty-placeholder-content {
+    visibility: hidden !important;
+  }
+
+  .print-stage {
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: 0 !important;
+    width: 297mm !important;
+    height: 210mm !important;
+    background: #FAF8F2 !important;
+    display: block !important;
+    overflow: hidden !important;
+  }
+
+  .poster-scale-wrapper {
+    width: 297mm !important;
+    height: 210mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    overflow: hidden !important;
+  }
+
+  #poster-canvas {
+    width: 1754px !important;
+    height: 1240px !important;
+    transform: scale(0.63995) !important;
+    transform-origin: top left !important;
+    box-shadow: none !important;
+  }
+
+  .editable-field:hover,
+  .editable-field:focus {
+    background-color: transparent !important;
+    box-shadow: none !important;
+  }
+}
