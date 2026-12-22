@@ -38,6 +38,7 @@ interface ToolbarProps {
   onUpdateTextSize: (key: keyof TextSizes, nextScale: number) => void;
   onResetTextSizes: () => void;
   onAddRow: () => void;
+  onAddCustomText: () => void;
   onToggleDesign: () => void;
   onToggleTextColor: () => void;
   onToggleLinePanel: () => void;
@@ -78,6 +79,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onUpdateTextSize,
   onResetTextSizes,
   onAddRow,
+  onAddCustomText,
   onToggleDesign,
   onToggleTextColor,
   onToggleLinePanel,
@@ -216,6 +218,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <Plus className="h-3.5 w-3.5" />
             <span>បន្ថែមជួរថ្មី</span>
+          </button>
+
+          {/* Add Custom Floating Text Box Button */}
+          <button
+            type="button"
+            onClick={onAddCustomText}
+            className="flex items-center gap-1 rounded-lg border border-[#F3D175]/80 bg-[#78350F] px-2.5 py-1.5 text-xs font-bold text-[#FEF3C7] whitespace-nowrap shrink-0 transition-colors hover:bg-[#92400E] cursor-pointer"
+            title="ថែមប្រអប់អក្សរដែលអាចអូសប្តូរទីតាំង និងរើស Font ខ្មែរបាន"
+          >
+            <Type className="h-3.5 w-3.5 text-[#F3D175]" />
+            <span>+ ថែមប្រអប់អក្សរ</span>
           </button>
 
           {/* Font Size Group */}

@@ -2,11 +2,16 @@ import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from '
 import { Plus, Trash2 } from 'lucide-react';
 import {
   CustomLineData,
+  CustomTextData,
+  DEFAULT_HEADER_TEXT_STYLES,
+  getKhmerFontCss,
+  getTextShadowCss,
   MAX_CARDS_PER_ROW,
   PhotoRatio,
   POSTER_HEIGHT,
   POSTER_WIDTH,
   PosterState,
+  SelectedTextTarget,
   THEME_PRESETS,
 } from '../types/orgChart';
 import { PosterFrame } from './PosterFrame';
@@ -15,6 +20,7 @@ import { EditableText } from './EditableText';
 import { OrgCard } from './OrgCard';
 import { CardBox, ConnectorLines } from './ConnectorLines';
 import { CustomLinesLayer } from './CustomLinesLayer';
+import { CustomTextLayer } from './CustomTextLayer';
 
 interface PosterCanvasProps {
   state: PosterState;
@@ -22,11 +28,15 @@ interface PosterCanvasProps {
   posterRef: React.RefObject<HTMLDivElement | null>;
   selectedLineId: string | null;
   selectedSegmentId: string | null;
+  selectedTextTarget: SelectedTextTarget;
   onSelectLine: (id: string | null) => void;
   onSelectSegment: (id: string | null) => void;
+  onSelectTextTarget: (target: SelectedTextTarget) => void;
   onHideSegment: (id: string) => void;
   onUpdateCustomLine: (id: string, patch: Partial<CustomLineData>) => void;
   onDeleteCustomLine: (id: string) => void;
+  onUpdateCustomText: (id: string, patch: Partial<CustomTextData>) => void;
+  onDeleteCustomText: (id: string) => void;
   onToggleCardConnectBottom: (cardId: string, nextValue: boolean) => void;
   onToggleRowConnectBottom: (rowId: string, nextValue: boolean) => void;
   onUpdateMainTitle: (val: string) => void;
@@ -81,11 +91,15 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
   posterRef,
   selectedLineId,
   selectedSegmentId,
+  selectedTextTarget,
   onSelectLine,
   onSelectSegment,
+  onSelectTextTarget,
   onHideSegment,
   onUpdateCustomLine,
   onDeleteCustomLine,
+  onUpdateCustomText,
+  onDeleteCustomText,
   onToggleCardConnectBottom,
   onToggleRowConnectBottom,
   onUpdateMainTitle,
@@ -364,6 +378,7 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
         setActiveControlCardId(null);
         onSelectLine(null);
         onSelectSegment(null);
+        onSelectTextTarget(null);
       }}
       className={state.design.hideEmptyPlaceholders ? 'hide-empty-when-exporting' : ''}
       style={{
@@ -394,7 +409,10 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
         posterScale={scale}
         onSelectSegment={(id) => {
           onSelectSegment(id);
-          if (id) onSelectLine(null);
+          if (id) {
+            onSelectLine(null);
+            onSelectTextTarget(null);
+          }
         }}
         onHideSegment={onHideSegment}
       />
@@ -407,10 +425,31 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
         selectedLineId={selectedLineId}
         onSelectLine={(id) => {
           onSelectLine(id);
-          if (id) onSelectSegment(null);
+          if (id) {
+            onSelectSegment(null);
+            onSelectTextTarget(null);
+          }
         }}
         onUpdateLine={onUpdateCustomLine}
         onDeleteLine={onDeleteCustomLine}
+      />
+
+      {/* User-added Draggable / Editable Custom Floating Text Layer */}
+      <CustomTextLayer
+        items={state.customTexts ?? []}
+        posterScale={scale}
+        selectedId={selectedTextTarget?.kind === 'custom' ? selectedTextTarget.id : null}
+        onSelect={(id) => {
+          if (id) {
+            onSelectLine(null);
+            onSelectSegment(null);
+            onSelectTextTarget({ kind: 'custom', id });
+          } else {
+            onSelectTextTarget(null);
+          }
+        }}
+        onUpdate={onUpdateCustomText}
+        onDelete={onDeleteCustomText}
       />
 
       {/* Top-Left Circular 5P / VSK Logo & Editable Khmer Motto */}
@@ -429,71 +468,152 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
         onError={onError}
       />
 
-      {/* Top-Center Stacked Header (Main Moul Title + Battambang Subtitle + Hairline) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '350px',
-          right: '350px',
-          top: `${rowGeometry.headerTop}px`,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: `${rowGeometry.headerGap}px`,
-          zIndex: headerFocused ? 45 : 10,
-        }}
-      >
-        <EditableText
-          value={state.mainTitle}
-          onChange={onUpdateMainTitle}
-          singleLine
-          ariaLabel="ចំណងជើងធំ"
-          fieldScale={titleFieldScale}
-          posterScale={scale}
-          onFieldScaleChange={(next) => onUpdateFieldScale('mainTitle', next)}
-          onFocusChange={setHeaderFocused}
-          style={{
-            fontFamily: "'Moul', serif",
-            fontWeight: 400,
-            fontSize: `${Number(
-              (rowGeometry.titleFontSize * state.textSizes.titleScale * titleFieldScale).toFixed(1)
-            )}px`,
-            color: resolvedTitleColor,
-            textAlign: 'center',
-            lineHeight: 1.48,
-            letterSpacing: 'normal',
-            padding: '2px 14px',
-            textShadow: '0 1px 0 rgba(197, 155, 39, 0.35)',
-            whiteSpace: 'nowrap',
-          }}
-        />
+      {/* Top-Center Stacked Header (Main Title + Subtitle + Hairline) */}
+      {(() => {
+        const titleStyle =
+          state.headerTextStyles?.mainTitle ?? DEFAULT_HEADER_TEXT_STYLES.mainTitle;
+        const subtitleStyle =
+          state.headerTextStyles?.subtitle ?? DEFAULT_HEADER_TEXT_STYLES.subtitle;
+        const computedTitleSize =
+          titleStyle.fontSize !== null
+            ? titleStyle.fontSize
+            : Number(
+                (rowGeometry.titleFontSize * state.textSizes.titleScale * titleFieldScale).toFixed(1)
+              );
+        const computedSubtitleSize =
+          subtitleStyle.fontSize !== null
+            ? subtitleStyle.fontSize
+            : Number(
+                (
+                  rowGeometry.subtitleFontSize *
+                  state.textSizes.subtitleScale *
+                  subtitleFieldScale
+                ).toFixed(1)
+              );
+        const isTitleSelected = selectedTextTarget?.kind === 'mainTitle';
+        const isSubtitleSelected = selectedTextTarget?.kind === 'subtitle';
 
-        <EditableText
-          value={state.subtitle}
-          onChange={onUpdateSubtitle}
-          singleLine
-          ariaLabel="ចំណងជើងរង"
-          fieldScale={subtitleFieldScale}
-          posterScale={scale}
-          onFieldScaleChange={(next) => onUpdateFieldScale('subtitle', next)}
-          onFocusChange={setHeaderFocused}
-          style={{
-            fontFamily: "'Battambang', sans-serif",
-            fontWeight: 700,
-            fontSize: `${Number(
-              (
-                rowGeometry.subtitleFontSize *
-                state.textSizes.subtitleScale *
-                subtitleFieldScale
-              ).toFixed(1)
-            )}px`,
-            color: resolvedSubtitleColor,
-            textAlign: 'center',
-            lineHeight: 1.42,
-            padding: '2px 14px',
-            whiteSpace: 'nowrap',
-          }}
-        />
+        return (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              left: '350px',
+              right: '350px',
+              top: `${rowGeometry.headerTop}px`,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: `${rowGeometry.headerGap}px`,
+              zIndex: headerFocused || isTitleSelected || isSubtitleSelected ? 45 : 10,
+            }}
+          >
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectLine(null);
+                onSelectSegment(null);
+                onSelectTextTarget({ kind: 'mainTitle' });
+              }}
+              style={{ width: '100%', position: 'relative' }}
+            >
+              <EditableText
+                value={state.mainTitle}
+                onChange={onUpdateMainTitle}
+                singleLine
+                ariaLabel="ចំណងជើងធំ"
+                fieldScale={titleFieldScale}
+                posterScale={scale}
+                onFieldScaleChange={(next) => onUpdateFieldScale('mainTitle', next)}
+                onFocusChange={(focused) => {
+                  setHeaderFocused(focused);
+                  if (focused) {
+                    onSelectLine(null);
+                    onSelectSegment(null);
+                    onSelectTextTarget({ kind: 'mainTitle' });
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  fontFamily: getKhmerFontCss(titleStyle.fontFamily),
+                  fontWeight: titleStyle.bold ? 700 : 400,
+                  fontStyle: titleStyle.italic ? 'italic' : 'normal',
+                  fontSize: `${computedTitleSize}px`,
+                  color: resolvedTitleColor,
+                  textAlign: titleStyle.align,
+                  lineHeight: 1.48,
+                  letterSpacing: 'normal',
+                  padding: '2px 14px',
+                  textShadow: getTextShadowCss(titleStyle.shadow, resolvedTitleColor),
+                  whiteSpace: 'nowrap',
+                }}
+              />
+              {isTitleSelected && (
+                <div
+                  className="no-export no-print"
+                  style={{
+                    position: 'absolute',
+                    inset: '-2px',
+                    borderRadius: '8px',
+                    border: '1.5px dashed #C59B27',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+            </div>
+
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectLine(null);
+                onSelectSegment(null);
+                onSelectTextTarget({ kind: 'subtitle' });
+              }}
+              style={{ width: '100%', position: 'relative' }}
+            >
+              <EditableText
+                value={state.subtitle}
+                onChange={onUpdateSubtitle}
+                singleLine
+                ariaLabel="ចំណងជើងរង"
+                fieldScale={subtitleFieldScale}
+                posterScale={scale}
+                onFieldScaleChange={(next) => onUpdateFieldScale('subtitle', next)}
+                onFocusChange={(focused) => {
+                  setHeaderFocused(focused);
+                  if (focused) {
+                    onSelectLine(null);
+                    onSelectSegment(null);
+                    onSelectTextTarget({ kind: 'subtitle' });
+                  }
+                }}
+                style={{
+                  width: '100%',
+                  fontFamily: getKhmerFontCss(subtitleStyle.fontFamily),
+                  fontWeight: subtitleStyle.bold ? 700 : 400,
+                  fontStyle: subtitleStyle.italic ? 'italic' : 'normal',
+                  fontSize: `${computedSubtitleSize}px`,
+                  color: resolvedSubtitleColor,
+                  textAlign: subtitleStyle.align,
+                  lineHeight: 1.42,
+                  padding: '2px 14px',
+                  textShadow: getTextShadowCss(subtitleStyle.shadow, resolvedSubtitleColor),
+                  whiteSpace: 'nowrap',
+                }}
+              />
+              {isSubtitleSelected && (
+                <div
+                  className="no-export no-print"
+                  style={{
+                    position: 'absolute',
+                    inset: '-2px',
+                    borderRadius: '8px',
+                    border: '1.5px dashed #C59B27',
+                    pointerEvents: 'none',
+                  }}
+                />
+              )}
+            </div>
 
         <div
           aria-hidden="true"
@@ -505,6 +625,8 @@ export const PosterCanvas: React.FC<PosterCanvasProps> = ({
           }}
         />
       </div>
+        );
+      })()}
 
       {/* Dynamic Rows & Cards + Subtle Per-Row Controls */}
       {state.rows.map((row, rIdx) => {

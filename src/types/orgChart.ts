@@ -120,6 +120,95 @@ export const CARD_TEXT_COLOR_PRESETS: Array<{ color: string; label: string }> = 
   { color: '#991B1B', label: 'ក្រហម' },
 ];
 
+export type KhmerFontFamily =
+  | 'Moul'
+  | 'Moulpali'
+  | 'Battambang'
+  | 'Kantumruy Pro'
+  | 'Siemreap'
+  | 'Dangrek'
+  | 'Content'
+  | 'Freehand';
+
+export type TextAlignOption = 'left' | 'center' | 'right';
+
+export interface KhmerFontOption {
+  value: KhmerFontFamily;
+  label: string;
+  cssFamily: string;
+}
+
+export const KHMER_FONT_OPTIONS: KhmerFontOption[] = [
+  { value: 'Moul', label: 'អក្សរឆ្លាក់មូល (Moul)', cssFamily: "'Moul', serif" },
+  { value: 'Moulpali', label: 'អក្សរឆ្លាក់មូលបាលី (Moulpali)', cssFamily: "'Moulpali', serif" },
+  { value: 'Battambang', label: 'បាត់ដំបង (Battambang)', cssFamily: "'Battambang', sans-serif" },
+  { value: 'Kantumruy Pro', label: 'កន្ទុមរុយ Pro (Kantumruy Pro)', cssFamily: "'Kantumruy Pro', sans-serif" },
+  { value: 'Siemreap', label: 'សៀមរាប (Siemreap)', cssFamily: "'Siemreap', sans-serif" },
+  { value: 'Dangrek', label: 'ដងរែក (Dangrek)', cssFamily: "'Dangrek', sans-serif" },
+  { value: 'Content', label: 'អក្សរទម្រង់ទូទៅ (Content)', cssFamily: "'Content', sans-serif" },
+  { value: 'Freehand', label: 'អក្សរសរសេរដៃ (Freehand)', cssFamily: "'Freehand', cursive" },
+];
+
+export const CUSTOM_TEXT_COLOR_PRESETS: Array<{ color: string; label: string }> = [
+  { color: '#B45309', label: 'មាសទុំ' },
+  { color: '#3E2A0E', label: 'ត្នោតចាស់' },
+  { color: '#1E3A8A', label: 'ខៀវដិត' },
+  { color: '#991B1B', label: 'ក្រហម' },
+  { color: '#FFFFFF', label: 'ស' },
+  { color: '#111827', label: 'ខ្មៅ' },
+];
+
+export interface CustomTextData {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  fontFamily: KhmerFontFamily;
+  fontSize: number; // 14 to 96
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  shadow: boolean;
+  align: TextAlignOption;
+}
+
+export interface HeaderTextStyle {
+  fontFamily: KhmerFontFamily;
+  fontSize: number | null; // null uses responsive default
+  bold: boolean;
+  italic: boolean;
+  shadow: boolean;
+  align: TextAlignOption;
+}
+
+export interface HeaderTextStyles {
+  mainTitle: HeaderTextStyle;
+  subtitle: HeaderTextStyle;
+}
+
+export type SelectedTextTarget =
+  | { kind: 'custom'; id: string }
+  | { kind: 'mainTitle' }
+  | { kind: 'subtitle' }
+  | null;
+
+export function getKhmerFontCss(font: KhmerFontFamily): string {
+  const found = KHMER_FONT_OPTIONS.find((opt) => opt.value === font);
+  return found ? found.cssFamily : "'Battambang', sans-serif";
+}
+
+export function getTextShadowCss(enabled: boolean, color: string): string {
+  if (!enabled) return 'none';
+  if (isLightBackground(color)) {
+    return '0 2px 6px rgba(15, 23, 42, 0.85), 0 0 2px rgba(15, 23, 42, 0.95)';
+  }
+  return '0 2px 0 rgba(255, 255, 255, 0.9), 0 3px 8px rgba(197, 155, 39, 0.45)';
+}
+
+export function clampCustomFontSize(val: number): number {
+  return Math.min(96, Math.max(14, Math.round(val)));
+}
+
 export type ConnectorMode = 'center-spine' | 'top-down' | 'cross-line';
 export type ConnectorLineStyle = 'solid' | 'dashed';
 export type CustomLineOrientation = 'horizontal' | 'vertical';
@@ -203,6 +292,8 @@ export interface PosterState {
   customLines: CustomLineData[];
   hiddenLineIds: string[];
   customFieldScales: Record<string, number>;
+  customTexts: CustomTextData[];
+  headerTextStyles: HeaderTextStyles;
 }
 
 export const POSTER_WIDTH = 1754;
@@ -241,6 +332,25 @@ export const DEFAULT_LINE_SETTINGS: LineSettings = {
   color: '#2D2D2D',
   thickness: 2,
   style: 'solid',
+};
+
+export const DEFAULT_HEADER_TEXT_STYLES: HeaderTextStyles = {
+  mainTitle: {
+    fontFamily: 'Moul',
+    fontSize: null,
+    bold: false,
+    italic: false,
+    shadow: true,
+    align: 'center',
+  },
+  subtitle: {
+    fontFamily: 'Battambang',
+    fontSize: null,
+    bold: true,
+    italic: false,
+    shadow: false,
+    align: 'center',
+  },
 };
 
 export function clampLineThickness(val: number): number {
@@ -384,6 +494,11 @@ export function createDefaultPosterState(): PosterState {
     customLines: [],
     hiddenLineIds: [],
     customFieldScales: {},
+    customTexts: [],
+    headerTextStyles: {
+      mainTitle: { ...DEFAULT_HEADER_TEXT_STYLES.mainTitle },
+      subtitle: { ...DEFAULT_HEADER_TEXT_STYLES.subtitle },
+    },
   };
 }
 
@@ -628,6 +743,77 @@ export function parseAndValidatePosterState(rawInput: unknown): PosterState {
     ? parsed.hiddenLineIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
     : [];
 
+  const validFontSet = new Set<string>(KHMER_FONT_OPTIONS.map((f) => f.value));
+  const sanitizeFont = (val: unknown, fallback: KhmerFontFamily): KhmerFontFamily =>
+    typeof val === 'string' && validFontSet.has(val) ? (val as KhmerFontFamily) : fallback;
+  const sanitizeAlign = (val: unknown, fallback: TextAlignOption): TextAlignOption =>
+    val === 'left' || val === 'center' || val === 'right' ? val : fallback;
+
+  const customTexts: CustomTextData[] = [];
+  if (Array.isArray(parsed.customTexts)) {
+    parsed.customTexts.forEach((item, idx) => {
+      if (!item || typeof item !== 'object') return;
+      const raw = item as Record<string, unknown>;
+      const x =
+        typeof raw.x === 'number' && Number.isFinite(raw.x)
+          ? Math.min(POSTER_WIDTH - 80, Math.max(20, Math.round(raw.x)))
+          : 720;
+      const y =
+        typeof raw.y === 'number' && Number.isFinite(raw.y)
+          ? Math.min(POSTER_HEIGHT - 60, Math.max(20, Math.round(raw.y)))
+          : 1120;
+      const fontSize =
+        typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)
+          ? clampCustomFontSize(raw.fontSize)
+          : 28;
+      customTexts.push({
+        id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : createUid(`txt-${idx}`),
+        text: typeof raw.text === 'string' ? raw.text : 'វាយអក្សរទីនេះ...',
+        x,
+        y,
+        fontFamily: sanitizeFont(raw.fontFamily, 'Battambang'),
+        fontSize,
+        color: sanitizeHexColor(raw.color) ?? '#3E2A0E',
+        bold: typeof raw.bold === 'boolean' ? raw.bold : false,
+        italic: typeof raw.italic === 'boolean' ? raw.italic : false,
+        shadow: typeof raw.shadow === 'boolean' ? raw.shadow : false,
+        align: sanitizeAlign(raw.align, 'center'),
+      });
+    });
+  }
+
+  const savedHeaderStyles = (parsed.headerTextStyles ?? {}) as Record<string, unknown>;
+  const sanitizeHeaderStyle = (
+    rawInputStyle: unknown,
+    fallback: HeaderTextStyle
+  ): HeaderTextStyle => {
+    const raw = (rawInputStyle && typeof rawInputStyle === 'object'
+      ? rawInputStyle
+      : {}) as Record<string, unknown>;
+    return {
+      fontFamily: sanitizeFont(raw.fontFamily, fallback.fontFamily),
+      fontSize:
+        typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize)
+          ? clampCustomFontSize(raw.fontSize)
+          : fallback.fontSize,
+      bold: typeof raw.bold === 'boolean' ? raw.bold : fallback.bold,
+      italic: typeof raw.italic === 'boolean' ? raw.italic : fallback.italic,
+      shadow: typeof raw.shadow === 'boolean' ? raw.shadow : fallback.shadow,
+      align: sanitizeAlign(raw.align, fallback.align),
+    };
+  };
+
+  const headerTextStyles: HeaderTextStyles = {
+    mainTitle: sanitizeHeaderStyle(
+      savedHeaderStyles.mainTitle,
+      DEFAULT_HEADER_TEXT_STYLES.mainTitle
+    ),
+    subtitle: sanitizeHeaderStyle(
+      savedHeaderStyles.subtitle,
+      DEFAULT_HEADER_TEXT_STYLES.subtitle
+    ),
+  };
+
   return {
     mainTitle: typeof parsed.mainTitle === 'string' ? parsed.mainTitle : defaults.mainTitle,
     subtitle: typeof parsed.subtitle === 'string' ? parsed.subtitle : defaults.subtitle,
@@ -641,6 +827,8 @@ export function parseAndValidatePosterState(rawInput: unknown): PosterState {
     customLines,
     hiddenLineIds,
     customFieldScales,
+    customTexts,
+    headerTextStyles,
   };
 }
 

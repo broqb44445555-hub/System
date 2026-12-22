@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
 import {
   clampCardWidth,
+  clampCustomFontSize,
   clampLineThickness,
   clampLogoScale,
   clampRowGap,
@@ -10,11 +11,14 @@ import {
   createUid,
   CustomLineData,
   CustomLineOrientation,
+  CustomTextData,
   DEFAULT_DESIGN_SETTINGS,
+  DEFAULT_HEADER_TEXT_STYLES,
   DEFAULT_LINE_SETTINGS,
   DEFAULT_TEXT_COLORS,
   DEFAULT_TEXT_SIZES,
   DesignSettings,
+  KhmerFontFamily,
   LineSettings,
   loadSavedPosterState,
   MAX_CARDS_PER_ROW,
@@ -23,12 +27,15 @@ import {
   POSTER_HEIGHT,
   POSTER_WIDTH,
   PosterState,
+  SelectedTextTarget,
   STORAGE_KEY,
+  TextAlignOption,
   TextColorSettings,
   TextSizes,
   THEME_PRESETS,
 } from './types/orgChart';
 import { Toolbar } from './components/Toolbar';
+import { TextEditorBar } from './components/TextEditorBar';
 import { PosterCanvas } from './components/PosterCanvas';
 import { DesignSettingsPanel } from './components/DesignSettingsPanel';
 import { TextColorPanel } from './components/TextColorPanel';
@@ -48,6 +55,7 @@ export default function App() {
   const [linePanelOpen, setLinePanelOpen] = useState<boolean>(false);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
+  const [selectedTextTarget, setSelectedTextTarget] = useState<SelectedTextTarget>(null);
   const [resetModalOpen, setResetModalOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
 
@@ -508,9 +516,119 @@ export default function App() {
     showToast('បានបង្ហាញបន្ទាត់តភ្ជាប់ទាំងអស់ឡើងវិញ');
   }, [showToast]);
 
-  // Allow Delete/Backspace key to remove a selected custom line or connector segment when not typing
+  // Custom Floating Text Layer CRUD & Header Text Style Handlers
+  const handleAddCustomText = useCallback(() => {
+    const id = createUid('txt');
+    setPosterState((prev) => {
+      const idx = prev.customTexts.length % 6;
+      const newText: CustomTextData = {
+        id,
+        text: 'វាយអក្សរទីនេះ...',
+        x: 720 + idx * 24,
+        y: 1120 - idx * 26,
+        fontFamily: 'Battambang',
+        fontSize: 30,
+        color: '#3E2A0E',
+        bold: false,
+        italic: false,
+        shadow: false,
+        align: 'center',
+      };
+      return {
+        ...prev,
+        customTexts: [...prev.customTexts, newText],
+      };
+    });
+    setSelectedLineId(null);
+    setSelectedSegmentId(null);
+    setSelectedTextTarget({ kind: 'custom', id });
+    setDesignOpen(false);
+    setTextColorOpen(false);
+    setLinePanelOpen(false);
+    showToast('បានបន្ថែមប្រអប់អក្សរថ្មី — អូសប្តូរទីតាំង ឬចុចពីរដងដើម្បីកែអក្សរ');
+  }, [showToast]);
+
+  const handleUpdateCustomText = useCallback((id: string, patch: Partial<CustomTextData>) => {
+    setPosterState((prev) => ({
+      ...prev,
+      customTexts: prev.customTexts.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...patch,
+              fontSize:
+                typeof patch.fontSize === 'number'
+                  ? clampCustomFontSize(patch.fontSize)
+                  : item.fontSize,
+            }
+          : item
+      ),
+    }));
+  }, []);
+
+  const handleDeleteCustomText = useCallback((id: string) => {
+    setPosterState((prev) => ({
+      ...prev,
+      customTexts: prev.customTexts.filter((item) => item.id !== id),
+    }));
+    setSelectedTextTarget((cur) => (cur?.kind === 'custom' && cur.id === id ? null : cur));
+  }, []);
+
+  const handleEditorStyleChange = useCallback(
+    (patch: {
+      fontFamily?: KhmerFontFamily;
+      fontSize?: number;
+      color?: string;
+      bold?: boolean;
+      italic?: boolean;
+      shadow?: boolean;
+      align?: TextAlignOption;
+    }) => {
+      if (!selectedTextTarget) return;
+      if (selectedTextTarget.kind === 'custom') {
+        handleUpdateCustomText(selectedTextTarget.id, patch);
+        return;
+      }
+
+      const targetKey = selectedTextTarget.kind;
+      setPosterState((prev) => {
+        const currentHeaderStyle =
+          prev.headerTextStyles?.[targetKey] ?? DEFAULT_HEADER_TEXT_STYLES[targetKey];
+        const nextHeaderStyle = {
+          ...currentHeaderStyle,
+          ...(patch.fontFamily !== undefined ? { fontFamily: patch.fontFamily } : {}),
+          ...(patch.fontSize !== undefined
+            ? { fontSize: clampCustomFontSize(patch.fontSize) }
+            : {}),
+          ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
+          ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
+          ...(patch.shadow !== undefined ? { shadow: patch.shadow } : {}),
+          ...(patch.align !== undefined ? { align: patch.align } : {}),
+        };
+        const nextTextColors =
+          patch.color !== undefined
+            ? targetKey === 'mainTitle'
+              ? { ...prev.textColors, titleColor: patch.color }
+              : { ...prev.textColors, subtitleMottoColor: patch.color }
+            : prev.textColors;
+
+        return {
+          ...prev,
+          textColors: nextTextColors,
+          headerTextStyles: {
+            ...prev.headerTextStyles,
+            [targetKey]: nextHeaderStyle,
+          },
+        };
+      });
+    },
+    [handleUpdateCustomText, selectedTextTarget]
+  );
+
+  // Allow Delete/Backspace key to remove a selected custom line, connector segment, or custom text box when not typing
   useEffect(() => {
-    if (!selectedLineId && !selectedSegmentId) return;
+    const hasCustomTextSelected = selectedTextTarget?.kind === 'custom';
+    if (!selectedLineId && !selectedSegmentId && !hasCustomTextSelected) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       const activeEl = document.activeElement as HTMLElement | null;
@@ -523,7 +641,9 @@ export default function App() {
         return;
       }
       e.preventDefault();
-      if (selectedLineId) {
+      if (selectedTextTarget?.kind === 'custom') {
+        handleDeleteCustomText(selectedTextTarget.id);
+      } else if (selectedLineId) {
         handleDeleteCustomLine(selectedLineId);
       } else if (selectedSegmentId) {
         handleHideConnectorSegment(selectedSegmentId);
@@ -531,7 +651,14 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedLineId, selectedSegmentId, handleDeleteCustomLine, handleHideConnectorSegment]);
+  }, [
+    selectedLineId,
+    selectedSegmentId,
+    selectedTextTarget,
+    handleDeleteCustomText,
+    handleDeleteCustomLine,
+    handleHideConnectorSegment,
+  ]);
 
   // JSON Project Save & Load
   const handleSaveProjectJson = useCallback(() => {
@@ -586,6 +713,7 @@ export default function App() {
   const handlePrint = useCallback(() => {
     setSelectedLineId(null);
     setSelectedSegmentId(null);
+    setSelectedTextTarget(null);
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -600,6 +728,7 @@ export default function App() {
 
     setSelectedLineId(null);
     setSelectedSegmentId(null);
+    setSelectedTextTarget(null);
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
@@ -903,6 +1032,74 @@ export default function App() {
     0
   );
 
+  // Resolve active TextEditorBar props for custom text box, mainTitle, or subtitle
+  const isCompactLayout = posterState.rows.length >= 4;
+  const activeCustomText =
+    selectedTextTarget?.kind === 'custom'
+      ? posterState.customTexts.find((item) => item.id === selectedTextTarget.id) ?? null
+      : null;
+
+  const editorBarProps = (() => {
+    if (selectedTextTarget?.kind === 'custom' && activeCustomText) {
+      return {
+        visible: true,
+        targetLabel: 'ប្រអប់អក្សរ',
+        canDelete: true,
+        fontFamily: activeCustomText.fontFamily,
+        fontSize: activeCustomText.fontSize,
+        color: activeCustomText.color,
+        bold: activeCustomText.bold,
+        italic: activeCustomText.italic,
+        shadow: activeCustomText.shadow,
+        align: activeCustomText.align,
+        onDelete: () => handleDeleteCustomText(activeCustomText.id),
+      };
+    }
+    if (selectedTextTarget?.kind === 'mainTitle') {
+      const style =
+        posterState.headerTextStyles?.mainTitle ?? DEFAULT_HEADER_TEXT_STYLES.mainTitle;
+      const defaultSize =
+        (isCompactLayout ? 31 : 38) *
+        posterState.textSizes.titleScale *
+        (posterState.customFieldScales['mainTitle'] ?? 1);
+      return {
+        visible: true,
+        targetLabel: 'ចំណងជើងធំ',
+        canDelete: false,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize ?? Math.round(defaultSize),
+        color: posterState.textColors?.titleColor ?? activeTheme.titleColor,
+        bold: style.bold,
+        italic: style.italic,
+        shadow: style.shadow,
+        align: style.align,
+        onDelete: undefined,
+      };
+    }
+    if (selectedTextTarget?.kind === 'subtitle') {
+      const style =
+        posterState.headerTextStyles?.subtitle ?? DEFAULT_HEADER_TEXT_STYLES.subtitle;
+      const defaultSize =
+        (isCompactLayout ? 20.5 : 25) *
+        posterState.textSizes.subtitleScale *
+        (posterState.customFieldScales['subtitle'] ?? 1);
+      return {
+        visible: true,
+        targetLabel: 'ចំណងជើងរង',
+        canDelete: false,
+        fontFamily: style.fontFamily,
+        fontSize: style.fontSize ?? Math.round(defaultSize),
+        color: posterState.textColors?.subtitleMottoColor ?? activeTheme.subtitleColor,
+        bold: style.bold,
+        italic: style.italic,
+        shadow: style.shadow,
+        align: style.align,
+        onDelete: undefined,
+      };
+    }
+    return null;
+  })();
+
   return (
     <div className="min-h-screen bg-[#1E293B] text-[#F8FAFC]">
       <Toolbar
@@ -923,6 +1120,7 @@ export default function App() {
         onUpdateTextSize={handleUpdateTextSize}
         onResetTextSizes={handleResetTextSizes}
         onAddRow={handleAddRow}
+        onAddCustomText={handleAddCustomText}
         onToggleDesign={() => {
           setDesignOpen((prev) => !prev);
           setTextColorOpen(false);
@@ -947,6 +1145,25 @@ export default function App() {
         onExportExcel={handleExportExcel}
         onExportPng={handleExportPng}
       />
+
+      {/* Contextual Text Editor Bar (Custom Text Boxes, Main Title & Subtitle) */}
+      {editorBarProps && (
+        <TextEditorBar
+          visible={editorBarProps.visible}
+          targetLabel={editorBarProps.targetLabel}
+          canDelete={editorBarProps.canDelete}
+          fontFamily={editorBarProps.fontFamily}
+          fontSize={editorBarProps.fontSize}
+          color={editorBarProps.color}
+          bold={editorBarProps.bold}
+          italic={editorBarProps.italic}
+          shadow={editorBarProps.shadow}
+          align={editorBarProps.align}
+          onChangeStyle={handleEditorStyleChange}
+          onDelete={editorBarProps.onDelete}
+          onClose={() => setSelectedTextTarget(null)}
+        />
+      )}
 
       {/* Collapsible Connector Line Style & Custom Lines Panel */}
       <ConnectorLinePanel
@@ -1009,11 +1226,15 @@ export default function App() {
             posterRef={posterRef}
             selectedLineId={selectedLineId}
             selectedSegmentId={selectedSegmentId}
+            selectedTextTarget={selectedTextTarget}
             onSelectLine={setSelectedLineId}
             onSelectSegment={setSelectedSegmentId}
+            onSelectTextTarget={setSelectedTextTarget}
             onHideSegment={handleHideConnectorSegment}
             onUpdateCustomLine={handleUpdateCustomLine}
             onDeleteCustomLine={handleDeleteCustomLine}
+            onUpdateCustomText={handleUpdateCustomText}
+            onDeleteCustomText={handleDeleteCustomText}
             onToggleCardConnectBottom={handleToggleCardConnectBottom}
             onToggleRowConnectBottom={handleToggleRowConnectBottom}
             onUpdateMainTitle={handleUpdateMainTitle}
